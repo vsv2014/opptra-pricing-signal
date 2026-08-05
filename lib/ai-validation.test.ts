@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { PRICING_SNAPSHOT } from "./pricing-data";
+import {
+  getActionableDecisions,
+  getPrioritizedDecisions,
+} from "./pricing-engine";
+import { validateAIExplanationPayload } from "./ai-validation";
+
+const decisions = getActionableDecisions(
+  getPrioritizedDecisions(PRICING_SNAPSHOT),
+).slice(0, 2);
+
+function validCandidate(index: number) {
+  const decision = decisions[index];
+  return {
+    sku: decision.sku,
+    action: decision.action,
+    recommendedPrice: decision.recommendedPrice,
+    reason: "Keeps the target below the competitor and above the floor.",
+    tradeoff: "Prioritizes Buy Box recovery over current price.",
+  };
+}
+
+describe("AI explanation validation", () => {
+  it("accepts valid explanations that echo deterministic decisions", () => {
+    const result = validateAIExplanationPayload(
+      JSON.stringify({
+        recommendations: [validCandidate(0), validCandidate(1)],
+      }),
+      decisions,
+    );
+
+    expect(result.every((item) => item.source === "ai")).toBe(true);
+  });
+
+  it("falls back for invalid JSON", () => {
+    const result = validateAIExplanationPayload("{broken", decisions);
+
+    expect(result.every((item) => item.source === "fallback")).toBe(true);
+  });
+
+  it("falls back only for an expected SKU missing from the response", () => {
+    const result = validateAIExplanationPayload(
+      JSON.stringify({ recommendations: [validCandidate(0)] }),
+      decisions,
+    );
+
+    expect(result[0].source).toBe("ai");
+    expect(result[1].source).toBe("fallback");
+  });
+
+  it("rejects the entire payload when the model hallucinates a SKU", () => {
+    const hallucinated = { ...validCandidate(1), sku: "SKU-999" };
+    const result = validateAIExplanationPayload(
+      JSON.stringify({
+        recommendations: [validCandidate(0), hallucinated],
+      }),
+      decisions,
+    );
+
+    expect(result.every((item) => item.source === "fallback")).toBe(true);
+  });
+
+  it("rejects duplicate SKUs", () => {
+    const result = validateAIExplanationPayload(
+      JSON.stringify({
+        recommendations: [validCandidate(0), validCandidate(0)],
+      }),
+      decisions,
+    );
+
+    expect(result.every((item) => item.source === "fallback")).toBe(true);
+  });
+
+  it("rejects a price changed by AI, including a floor violation", () => {
+    const unsafe = {
+      ...validCandidate(0),
+      recommendedPrice: decisions[0].marginFloor - 1,
+    };
+    const result = validateAIExplanationPayload(
+      JSON.stringify({
+        recommendations: [unsafe, validCandidate(1)],
+      }),
+      decisions,
+    );
+
+    expect(result[0].source).toBe("fallback");
+    expect(result[0].recommendedPrice).toBe(decisions[0].recommendedPrice);
+    expect(result[1].source).toBe("ai");
+  });
+
+  it("rejects an incorrect action direction", () => {
+    const wrongAction = { ...validCandidate(0), action: "raise" };
+    const result = validateAIExplanationPayload(
+      JSON.stringify({
+        recommendations: [wrongAction, validCandidate(1)],
+      }),
+      decisions,
+    );
+
+    expect(result[0].source).toBe("fallback");
+  });
+
+  it("rejects explanations longer than 35 words", () => {
+    const verbose = {
+      ...validCandidate(0),
+      reason: Array.from({ length: 36 }, () => "word").join(" "),
+    };
+    const result = validateAIExplanationPayload(
+      JSON.stringify({
+        recommendations: [verbose, validCandidate(1)],
+      }),
+      decisions,
+    );
+
+    expect(result[0].source).toBe("fallback");
+  });
+
+  it("rejects invented business metrics", () => {
+    const inventedMetric = {
+      ...validCandidate(0),
+      reason: "This should improve sales conversion by 8%.",
+    };
+    const result = validateAIExplanationPayload(
+      JSON.stringify({
+        recommendations: [inventedMetric, validCandidate(1)],
+      }),
+      decisions,
+    );
+
+    expect(result[0].source).toBe("fallback");
+  });
+});

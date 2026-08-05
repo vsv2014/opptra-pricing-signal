@@ -1,0 +1,426 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  createFallbackExplanation,
+  type PricingExplanation,
+} from "@/lib/explanation-fallback";
+import { PRICING_SNAPSHOT } from "@/lib/pricing-data";
+import {
+  getPrioritizedDecisions,
+  type PricingDecision,
+  type PricingPriority,
+} from "@/lib/pricing-engine";
+
+const PRIORITY_META: Record<
+  PricingPriority,
+  { title: string; label: string }
+> = {
+  recover: { title: "Recover Buy Box", label: "Recover Buy Box" },
+  increase: { title: "Capture price headroom", label: "Increase price" },
+  blocked: { title: "Blocked by margin floor", label: "Blocked" },
+  healthy: { title: "Healthy — no action", label: "No action" },
+};
+
+const currency = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+
+function formatPrice(value: number): string {
+  return currency.format(value);
+}
+
+function PriceItem({
+  label,
+  value,
+  target = false,
+}: {
+  label: string;
+  value: number | null;
+  target?: boolean;
+}) {
+  return (
+    <div className={`price-item${target ? " target" : ""}`}>
+      <span>{label}</span>
+      <strong>{value === null ? "—" : formatPrice(value)}</strong>
+    </div>
+  );
+}
+
+function Explanation({
+  explanation,
+}: {
+  explanation: PricingExplanation | undefined;
+}) {
+  if (!explanation) {
+    return (
+      <div className="explanation" aria-label="Loading explanation">
+        <div className="explanation-skeleton">
+          <div className="skeleton-line" />
+          <div className="skeleton-line short" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="explanation">
+      <p>{explanation.reason}</p>
+      <p className="tradeoff">
+        <strong>Tradeoff:</strong> {explanation.tradeoff}
+      </p>
+    </div>
+  );
+}
+
+function ActionableCard({
+  decision,
+  explanation,
+  onApply,
+}: {
+  decision: PricingDecision;
+  explanation: PricingExplanation | undefined;
+  onApply: (decision: PricingDecision) => void;
+}) {
+  const meta = PRIORITY_META[decision.priority];
+
+  return (
+    <article
+      className={`decision-card ${decision.priority}`}
+      data-testid={`decision-${decision.sku}`}
+    >
+      <div className="card-main">
+        <div className="card-topline">
+          <div>
+            <h3 className="sku">{decision.sku}</h3>
+            <p className="brand">{decision.brand}</p>
+          </div>
+          <span className="decision-label">{meta.label}</span>
+        </div>
+
+        <div className="price-row">
+          <PriceItem label="Current" value={decision.ourPrice} />
+          <PriceItem label="Competitor" value={decision.competitorPrice} />
+          <PriceItem label="Floor" value={decision.marginFloor} />
+          <PriceItem
+            label="Target"
+            value={decision.recommendedPrice}
+            target
+          />
+        </div>
+
+        <Explanation explanation={explanation} />
+      </div>
+
+      <div className="card-action">
+        <span className="safety-copy">
+          <strong>Floor checked</strong> ·{" "}
+          {formatPrice(decision.floorBuffer ?? 0)} buffer
+        </span>
+        <button
+          className="apply-button"
+          type="button"
+          onClick={() => onApply(decision)}
+        >
+          Apply {formatPrice(decision.recommendedPrice ?? 0)}
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function BlockedCard({ decision }: { decision: PricingDecision }) {
+  const shortfall = decision.marginFloor - decision.competitorPrice;
+
+  return (
+    <article className="decision-card blocked static-card">
+      <div className="card-main">
+        <div className="card-topline">
+          <div>
+            <h3 className="sku">{decision.sku}</h3>
+            <p className="brand">{decision.brand}</p>
+          </div>
+          <span className="decision-label">Blocked by Margin Floor</span>
+        </div>
+        <div className="price-row">
+          <PriceItem label="Current" value={decision.ourPrice} />
+          <PriceItem label="Competitor" value={decision.competitorPrice} />
+          <PriceItem label="Floor" value={decision.marginFloor} />
+          <PriceItem label="Target" value={null} />
+        </div>
+        <p className="static-copy">
+          Competitor price ({formatPrice(decision.competitorPrice)}) is{" "}
+          <strong>{formatPrice(shortfall)} below</strong> our margin floor (
+          {formatPrice(decision.marginFloor)}). Unactionable via automated
+          repricing.
+        </p>
+      </div>
+    </article>
+  );
+}
+
+function HealthyCard({ decision }: { decision: PricingDecision }) {
+  return (
+    <article className="decision-card healthy static-card">
+      <div className="card-main">
+        <div className="card-topline">
+          <div>
+            <h3 className="sku">{decision.sku}</h3>
+            <p className="brand">{decision.brand}</p>
+          </div>
+          <span className="decision-label">No action</span>
+        </div>
+        <div className="price-row">
+          <PriceItem label="Current" value={decision.ourPrice} />
+          <PriceItem label="Competitor" value={decision.competitorPrice} />
+          <PriceItem label="Floor" value={decision.marginFloor} />
+          <PriceItem label="Target" value={null} />
+        </div>
+        <p className="static-copy">
+          Buy Box is won and available headroom is below the action threshold.
+          Hold the current price.
+        </p>
+      </div>
+    </article>
+  );
+}
+
+function CompletedCard({ decision }: { decision: PricingDecision }) {
+  return (
+    <article
+      className="decision-card completed completed-card"
+      data-testid={`completed-${decision.sku}`}
+    >
+      <div className="card-main">
+        <div className="card-topline">
+          <div>
+            <h3 className="sku">{decision.sku}</h3>
+            <p className="brand">{decision.brand}</p>
+          </div>
+          <span className="decision-label">Repriced</span>
+        </div>
+        <div className="price-row">
+          <PriceItem label="Previous" value={decision.ourPrice} />
+          <PriceItem label="New price" value={decision.recommendedPrice} target />
+          <PriceItem label="Competitor" value={decision.competitorPrice} />
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function PrioritySection({
+  priority,
+  decisions,
+  explanations,
+  onApply,
+}: {
+  priority: PricingPriority;
+  decisions: PricingDecision[];
+  explanations: Map<string, PricingExplanation>;
+  onApply: (decision: PricingDecision) => void;
+}) {
+  const rank = decisions[0]?.priorityRank;
+  if (decisions.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="priority-section" aria-labelledby={`${priority}-title`}>
+      <div className="section-heading">
+        <span className="priority-number">{rank}</span>
+        <h2 id={`${priority}-title`}>{PRIORITY_META[priority].title}</h2>
+        <span className="section-count">
+          {decisions.length} {decisions.length === 1 ? "SKU" : "SKUs"}
+        </span>
+      </div>
+      <div className="decision-grid">
+        {decisions.map((decision) => {
+          if (priority === "blocked") {
+            return <BlockedCard key={decision.sku} decision={decision} />;
+          }
+          if (priority === "healthy") {
+            return <HealthyCard key={decision.sku} decision={decision} />;
+          }
+          return (
+            <ActionableCard
+              key={decision.sku}
+              decision={decision}
+              explanation={explanations.get(decision.sku)}
+              onApply={onApply}
+            />
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function DecisionWorkspace() {
+  const decisions = useMemo(
+    () => getPrioritizedDecisions(PRICING_SNAPSHOT),
+    [],
+  );
+  const [explanations, setExplanations] = useState<
+    Map<string, PricingExplanation>
+  >(new Map());
+  const [completedSkus, setCompletedSkus] = useState<Set<string>>(new Set());
+  const [usedFallback, setUsedFallback] = useState(false);
+  const [toastSku, setToastSku] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const actionable = decisions.filter(
+      (decision) =>
+        decision.priority === "recover" || decision.priority === "increase",
+    );
+
+    async function loadExplanations() {
+      try {
+        const response = await fetch("/api/explanations", { method: "POST" });
+        if (!response.ok) {
+          throw new Error("Explanation request failed");
+        }
+
+        const payload = (await response.json()) as {
+          explanations: PricingExplanation[];
+          usedFallback: boolean;
+        };
+
+        if (active) {
+          setExplanations(
+            new Map(payload.explanations.map((item) => [item.sku, item])),
+          );
+          setUsedFallback(payload.usedFallback);
+        }
+      } catch {
+        if (active) {
+          setExplanations(
+            new Map(
+              actionable.map((decision) => {
+                const fallback = createFallbackExplanation(decision);
+                return [decision.sku, fallback];
+              }),
+            ),
+          );
+          setUsedFallback(true);
+        }
+      }
+    }
+
+    void loadExplanations();
+    return () => {
+      active = false;
+      if (toastTimer.current) {
+        clearTimeout(toastTimer.current);
+      }
+    };
+  }, [decisions]);
+
+  function applyDecision(decision: PricingDecision) {
+    if (completedSkus.has(decision.sku)) {
+      return;
+    }
+
+    setCompletedSkus((current) => new Set(current).add(decision.sku));
+    setToastSku(decision.sku);
+
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+    }
+    toastTimer.current = setTimeout(() => setToastSku(null), 3200);
+  }
+
+  const activeDecisions = decisions.filter(
+    (decision) => !completedSkus.has(decision.sku),
+  );
+  const completedDecisions = decisions.filter((decision) =>
+    completedSkus.has(decision.sku),
+  );
+  const actionableCount = activeDecisions.filter(
+    (decision) =>
+      decision.priority === "recover" || decision.priority === "increase",
+  ).length;
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <div className="brand-lockup">
+          <span className="brand-mark">OP</span>
+          <span className="brand-name">Pricing Signal</span>
+        </div>
+        <span className="snapshot-time">Snapshot · Today, 9:00 AM</span>
+      </header>
+
+      <section className="decision-summary">
+        <div>
+          <p className="eyebrow">Decision queue</p>
+          <h1>
+            {actionableCount === 0
+              ? "All pricing decisions are complete."
+              : `${actionableCount} pricing ${actionableCount === 1 ? "decision" : "decisions"} need you.`}
+          </h1>
+        </div>
+        <p className="summary-note">
+          Sorted by business urgency. Every target is checked against its
+          margin floor before it reaches this queue.
+        </p>
+      </section>
+
+      {usedFallback && (
+        <div className="fallback-banner" role="status">
+          AI explanation is unavailable. Safe rule-based reasoning is shown;
+          pricing targets are unchanged.
+        </div>
+      )}
+
+      {(["recover", "increase", "blocked", "healthy"] as const).map(
+        (priority) => (
+          <PrioritySection
+            key={priority}
+            priority={priority}
+            decisions={activeDecisions.filter(
+              (decision) => decision.priority === priority,
+            )}
+            explanations={explanations}
+            onApply={applyDecision}
+          />
+        ),
+      )}
+
+      <section className="completed-section" aria-labelledby="completed-title">
+        <div className="section-heading">
+          <span className="priority-number">✓</span>
+          <h2 id="completed-title">Completed</h2>
+          <span className="section-count">
+            {completedDecisions.length}{" "}
+            {completedDecisions.length === 1 ? "SKU" : "SKUs"}
+          </span>
+        </div>
+        {completedDecisions.length === 0 ? (
+          <p className="empty-completed">
+            Applied pricing decisions will move here.
+          </p>
+        ) : (
+          <div className="decision-grid">
+            {completedDecisions.map((decision) => (
+              <CompletedCard key={decision.sku} decision={decision} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <div aria-live="polite" aria-atomic="true">
+        {toastSku && (
+          <div className="toast" role="status">
+            <span className="toast-dot">✓</span>
+            {toastSku} repriced successfully.
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
