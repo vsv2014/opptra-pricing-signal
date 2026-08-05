@@ -33,7 +33,7 @@ Deterministic pricing engine
     ↓
 Validated safe target
     ↓
-AI provider chain explains the fixed decision (OpenAI → Groq → Gemini)
+AI provider chain explains the fixed decision (Groq → OpenAI → Gemini)
     ↓
 Strict response validator or deterministic fallback
     ↓

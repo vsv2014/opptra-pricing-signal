@@ -27,8 +27,36 @@ const UNSUPPORTED_METRIC_PATTERN =
 // "Competitor price" or "Margin" is generic filler dressed as intelligence
 // and must be rejected in favor of the deterministic fallback.
 const MIN_WORDS_PER_FIELD = 4;
+const MIN_WORDS_TRADEOFF = 8;
 const CONTAINS_NUMBER_PATTERN = /\d/;
+const PURPOSE_PATTERN =
+  /\b(?:buy\s*box|headroom|recover(?:y|s)?|prioritiz(?:e|es|ing)|captur(?:e|es|ing)|competitiv(?:e|eness)?)\b/i;
 
+function mentionsAmount(text: string, amount: number): boolean {
+  // Match the exact rupee delta as a whole number token so "10" does not
+  // falsely match inside "110" or "310".
+  return new RegExp(`(?<!\\d)${amount}(?!\\d)`).test(text);
+}
+
+function isGroundedInDecision(
+  reason: string,
+  tradeoff: string,
+  decision: PricingDecision,
+): boolean {
+  if (decision.recommendedPrice === null) {
+    return false;
+  }
+
+  const competitorGap = decision.competitorPrice - decision.recommendedPrice;
+  const floorBuffer = decision.recommendedPrice - decision.marginFloor;
+  const priceMove = Math.abs(decision.ourPrice - decision.recommendedPrice);
+
+  return (
+    mentionsAmount(reason, competitorGap) &&
+    mentionsAmount(reason, floorBuffer) &&
+    mentionsAmount(tradeoff, priceMove)
+  );
+}
 function isValidExplanation(
   candidate: RawExplanation,
   decision: PricingDecision,
@@ -59,9 +87,11 @@ function isValidExplanation(
     tradeoff.length === 0 ||
     wordCount(`${reason} ${tradeoff}`) > 35 ||
     wordCount(reason) < MIN_WORDS_PER_FIELD ||
-    wordCount(tradeoff) < MIN_WORDS_PER_FIELD ||
+    wordCount(tradeoff) < MIN_WORDS_TRADEOFF ||
     !CONTAINS_NUMBER_PATTERN.test(reason) ||
     !CONTAINS_NUMBER_PATTERN.test(tradeoff) ||
+    !PURPOSE_PATTERN.test(tradeoff) ||
+    !isGroundedInDecision(reason, tradeoff, decision) ||
     UNSUPPORTED_METRIC_PATTERN.test(`${reason} ${tradeoff}`)
   ) {
     return false;

@@ -12,12 +12,21 @@ const decisions = getActionableDecisions(
 
 function validCandidate(index: number) {
   const decision = decisions[index];
+  const competitorGap =
+    decision.competitorPrice - (decision.recommendedPrice ?? 0);
+  const priceMove = Math.abs(
+    decision.ourPrice - (decision.recommendedPrice ?? 0),
+  );
+
   return {
     sku: decision.sku,
     action: decision.action,
     recommendedPrice: decision.recommendedPrice,
-    reason: `₹10 below the competitor and ₹${decision.floorBuffer} above the floor.`,
-    tradeoff: `Lowers price by ₹${decision.ourPrice - (decision.recommendedPrice ?? 0)} to prioritize Buy Box recovery.`,
+    reason: `₹${competitorGap} below the competitor and ₹${decision.floorBuffer} above the floor.`,
+    tradeoff:
+      decision.action === "raise"
+        ? `Raises price by ₹${priceMove} to capture available headroom.`
+        : `Lowers price by ₹${priceMove} to prioritize Buy Box recovery.`,
   };
 }
 
@@ -125,6 +134,38 @@ describe("AI explanation validation", () => {
     const result = validateAIExplanationPayload(
       JSON.stringify({
         recommendations: [filler, validCandidate(1)],
+      }),
+      decisions,
+    );
+
+    expect(result[0].source).toBe("fallback");
+    expect(result[1].source).toBe("ai");
+  });
+
+  it("rejects explanations that invent incorrect rupee deltas", () => {
+    const wrongNumbers = {
+      ...validCandidate(0),
+      reason: "₹0 below competitor and ₹389 above the floor.",
+    };
+    const result = validateAIExplanationPayload(
+      JSON.stringify({
+        recommendations: [wrongNumbers, validCandidate(1)],
+      }),
+      decisions,
+    );
+
+    expect(result[0].source).toBe("fallback");
+    expect(result[1].source).toBe("ai");
+  });
+
+  it("rejects thin tradeoffs that omit the purpose clause", () => {
+    const thinTradeoff = {
+      ...validCandidate(0),
+      tradeoff: "Lowers price by ₹310.",
+    };
+    const result = validateAIExplanationPayload(
+      JSON.stringify({
+        recommendations: [thinTradeoff, validCandidate(1)],
       }),
       decisions,
     );

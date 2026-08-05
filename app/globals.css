@@ -155,7 +155,7 @@ button {
 
 .decision-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
   gap: 14px;
 }
 
@@ -322,6 +322,7 @@ button {
 .safety-copy {
   color: var(--muted);
   font-size: 11px;
+  white-space: nowrap;
 }
 
 .safety-copy strong {
@@ -331,6 +332,7 @@ button {
 
 .apply-button {
   min-width: 112px;
+  flex-shrink: 0;
   border: 0;
   border-radius: 9px;
   padding: 9px 14px;

@@ -8,7 +8,7 @@ const ALL_PROVIDERS: Record<string, AIProvider> = {
   gemini: geminiProvider,
 };
 
-const DEFAULT_ORDER = ["openai", "groq", "gemini"];
+const DEFAULT_ORDER = ["groq", "openai", "gemini"];
 
 /**
  * Returns configured providers in priority order. A pricing tool that only

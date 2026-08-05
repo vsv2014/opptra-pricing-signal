@@ -153,8 +153,8 @@ function BlockedCard({ decision }: { decision: PricingDecision }) {
         </div>
         <p className="static-copy">
           Competitor price ({formatPrice(decision.competitorPrice)}) is{" "}
-          <strong>{formatPrice(shortfall)} below</strong> our margin floor (
-          {formatPrice(decision.marginFloor)}). Unactionable via automated
+          <strong>{formatPrice(shortfall)} below</strong> our margin floor{" "}
+          ({formatPrice(decision.marginFloor)}). Unactionable via automated
           repricing.
         </p>
       </div>
@@ -270,9 +270,11 @@ export function DecisionWorkspace() {
   const [usedFallback, setUsedFallback] = useState(false);
   const [toastSku, setToastSku] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const completedSkusRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const actionable = decisions.filter(
       (decision) =>
         decision.priority === "recover" || decision.priority === "increase",
@@ -280,7 +282,10 @@ export function DecisionWorkspace() {
 
     async function loadExplanations() {
       try {
-        const response = await fetch("/api/explanations", { method: "POST" });
+        const response = await fetch("/api/explanations", {
+          method: "POST",
+          signal: controller.signal,
+        });
         if (!response.ok) {
           throw new Error("Explanation request failed");
         }
@@ -296,24 +301,30 @@ export function DecisionWorkspace() {
           );
           setUsedFallback(payload.usedFallback);
         }
-      } catch {
-        if (active) {
-          setExplanations(
-            new Map(
-              actionable.map((decision) => {
-                const fallback = createFallbackExplanation(decision);
-                return [decision.sku, fallback];
-              }),
-            ),
-          );
-          setUsedFallback(true);
+      } catch (error) {
+        if (
+          !active ||
+          (error instanceof DOMException && error.name === "AbortError")
+        ) {
+          return;
         }
+
+        setExplanations(
+          new Map(
+            actionable.map((decision) => {
+              const fallback = createFallbackExplanation(decision);
+              return [decision.sku, fallback];
+            }),
+          ),
+        );
+        setUsedFallback(true);
       }
     }
 
     void loadExplanations();
     return () => {
       active = false;
+      controller.abort();
       if (toastTimer.current) {
         clearTimeout(toastTimer.current);
       }
@@ -321,11 +332,13 @@ export function DecisionWorkspace() {
   }, [decisions]);
 
   function applyDecision(decision: PricingDecision) {
-    if (completedSkus.has(decision.sku)) {
+    if (completedSkusRef.current.has(decision.sku)) {
       return;
     }
 
-    setCompletedSkus((current) => new Set(current).add(decision.sku));
+    const next = new Set(completedSkusRef.current).add(decision.sku);
+    completedSkusRef.current = next;
+    setCompletedSkus(next);
     setToastSku(decision.sku);
 
     if (toastTimer.current) {

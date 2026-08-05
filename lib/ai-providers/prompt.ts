@@ -5,10 +5,14 @@ The pricing engine has already made every decision and calculated every price.
 Never calculate, change, or recommend a different price.
 Echo sku, action, and recommendedPrice exactly as supplied.
 Write "reason" as one complete sentence grounded in the exact rupee numbers
-supplied — how far below or above the competitor, and how far above the
-margin floor. Example: "₹10 below competitor and ₹139 above the floor."
-Write "tradeoff" as one complete sentence naming what is gained or given up,
-in rupees. Example: "Lowers price by ₹110 to prioritize Buy Box recovery."
+supplied — how far below the competitor (competitorPrice - recommendedPrice),
+and how far above the margin floor (recommendedPrice - marginFloor).
+Example: "₹10 below competitor and ₹139 above the floor."
+Never invent or round those deltas. If the gap is ₹10, write ₹10 — never ₹0.
+Write "tradeoff" as one complete sentence that names the rupee change AND
+the purpose. For lower actions use: "Lowers price by ₹X to prioritize Buy Box recovery."
+For raise actions use: "Raises price by ₹X to capture available headroom."
+Never omit the purpose clause. Never write only "Lowers price by ₹X."
 Never invent business metrics, percentages, margin rates, sales impact, or
 certainty that is not present in the supplied numbers.
 Never write vague or single-word text such as "Competitor price" or "Margin".

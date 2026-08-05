@@ -24,9 +24,8 @@ export async function POST() {
 
     try {
       rawPayload = await provider.requestExplanations({ decisions });
-    } catch (error) {
-      console.error(`[ai-provider:${provider.id}]`, error);
-      // This provider is unreachable or misconfigured; fail over silently.
+    } catch {
+      // Fail over quietly — expected when a vendor is out of quota or down.
       continue;
     }
 

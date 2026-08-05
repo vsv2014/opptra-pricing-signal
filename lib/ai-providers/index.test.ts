@@ -37,12 +37,12 @@ describe("getConfiguredProviders", () => {
     stubKeys({
       openai: "test-openai-key",
       groq: "test-groq-key",
-      order: "groq,openai,gemini",
+      order: "openai,groq,gemini",
     });
 
     expect(getConfiguredProviders().map((provider) => provider.id)).toEqual([
-      "groq",
       "openai",
+      "groq",
     ]);
   });
 
