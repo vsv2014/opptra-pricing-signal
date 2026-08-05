@@ -22,6 +22,13 @@ function wordCount(value: string): number {
 const UNSUPPORTED_METRIC_PATTERN =
   /%|\b(?:percent(?:age)?|profit|revenue|sales|conversion|units?|roi|margin rate)\b/i;
 
+// A real explanation is grounded in the actual numbers it was given (e.g.
+// "₹10 below competitor, ₹139 above the floor"). Short, numberless text like
+// "Competitor price" or "Margin" is generic filler dressed as intelligence
+// and must be rejected in favor of the deterministic fallback.
+const MIN_WORDS_PER_FIELD = 4;
+const CONTAINS_NUMBER_PATTERN = /\d/;
+
 function isValidExplanation(
   candidate: RawExplanation,
   decision: PricingDecision,
@@ -44,13 +51,18 @@ function isValidExplanation(
     return false;
   }
 
+  const reason = candidate.reason.trim();
+  const tradeoff = candidate.tradeoff.trim();
+
   if (
-    candidate.reason.trim().length === 0 ||
-    candidate.tradeoff.trim().length === 0 ||
-    wordCount(`${candidate.reason} ${candidate.tradeoff}`) > 35 ||
-    UNSUPPORTED_METRIC_PATTERN.test(
-      `${candidate.reason} ${candidate.tradeoff}`,
-    )
+    reason.length === 0 ||
+    tradeoff.length === 0 ||
+    wordCount(`${reason} ${tradeoff}`) > 35 ||
+    wordCount(reason) < MIN_WORDS_PER_FIELD ||
+    wordCount(tradeoff) < MIN_WORDS_PER_FIELD ||
+    !CONTAINS_NUMBER_PATTERN.test(reason) ||
+    !CONTAINS_NUMBER_PATTERN.test(tradeoff) ||
+    UNSUPPORTED_METRIC_PATTERN.test(`${reason} ${tradeoff}`)
   ) {
     return false;
   }

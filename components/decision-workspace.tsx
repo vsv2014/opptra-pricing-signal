@@ -7,6 +7,7 @@ import {
 } from "@/lib/explanation-fallback";
 import { PRICING_SNAPSHOT } from "@/lib/pricing-data";
 import {
+  PRIORITY_RANK,
   getPrioritizedDecisions,
   type PricingDecision,
   type PricingPriority,
@@ -222,7 +223,6 @@ function PrioritySection({
   explanations: Map<string, PricingExplanation>;
   onApply: (decision: PricingDecision) => void;
 }) {
-  const rank = decisions[0]?.priorityRank;
   if (decisions.length === 0) {
     return null;
   }
@@ -230,7 +230,7 @@ function PrioritySection({
   return (
     <section className="priority-section" aria-labelledby={`${priority}-title`}>
       <div className="section-heading">
-        <span className="priority-number">{rank}</span>
+        <span className="priority-number">{PRIORITY_RANK[priority]}</span>
         <h2 id={`${priority}-title`}>{PRIORITY_META[priority].title}</h2>
         <span className="section-count">
           {decisions.length} {decisions.length === 1 ? "SKU" : "SKUs"}

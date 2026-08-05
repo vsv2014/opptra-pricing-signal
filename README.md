@@ -33,7 +33,7 @@ Deterministic pricing engine
     ↓
 Validated safe target
     ↓
-OpenAI explains the fixed decision
+AI provider chain explains the fixed decision (OpenAI → Groq → Gemini)
     ↓
 Strict response validator or deterministic fallback
     ↓
@@ -43,10 +43,24 @@ Decision card → Apply → Completed
 `lib/pricing-engine.ts` owns classification, urgency, headroom, target prices,
 and floor checks. AI never calculates or changes a price.
 
-The server route sends OpenAI an immutable recommendation and requests only a
-short reason and tradeoff. `lib/ai-validation.ts` checks SKU identity, action,
-exact price equality, floor and direction constraints, required fields, and
-length before any AI copy reaches the UI.
+The server route sends a configured provider an immutable recommendation and
+requests only a short reason and tradeoff. `lib/ai-validation.ts` checks SKU
+identity, action, exact price equality, floor and direction constraints,
+required fields, wording length, and that the text is actually grounded in
+real numbers (not generic filler) before any AI copy reaches the UI.
+
+### Multi-provider resilience
+
+`lib/ai-providers/` implements one small adapter per vendor behind a shared
+`AIProvider` interface (`{ id, isConfigured(), requestExplanations() }`):
+OpenAI and Groq share one implementation (Groq exposes an OpenAI-compatible
+API), and Gemini uses a lightweight `fetch` call. The route tries configured
+providers in `AI_PROVIDER_ORDER`, failing over automatically if one is
+unreachable, unauthenticated, or over quota — a live pricing tool should not
+go dark because a single AI vendor has an outage. Every provider is validated
+through the exact same safety layer, so failover never relaxes the guardrails.
+With no keys configured at all, the app runs entirely on the deterministic
+fallback and is fully functional.
 
 ## Tradeoffs
 
@@ -62,11 +76,17 @@ window on integration plumbing.
 ## AI Safety
 
 - Prices and classifications are deterministic and unit-tested.
-- OpenAI receives the target price; it does not calculate one.
+- The AI provider receives the target price; it does not calculate one.
 - AI output must echo the exact SKU, action, and target.
 - Invalid JSON, missing or hallucinated SKUs, duplicates, changed prices,
   direction errors, floor violations, and verbose responses are rejected.
-- A deterministic explanation is used when AI output or the API is invalid.
+- Generic, numberless filler text (e.g. "Competitor price", "Margin") is
+  rejected — a real explanation must be a full sentence grounded in the
+  actual rupee figures it was given.
+- If a provider is unreachable, unauthenticated, or over quota, the route
+  fails over to the next configured provider before falling back.
+- A deterministic explanation is used when every provider is invalid or
+  unavailable.
 - Unsafe AI output is never shown.
 
 The deterministic fallback is visible in the UI so the operator knows that AI
@@ -97,8 +117,9 @@ the wrong direction—the SKU is blocked.
 Requires Node.js 20+.
 
 1. `npm install`
-2. `cp .env.example .env.local` and add `OPENAI_API_KEY` (optional; without it,
-   the safe deterministic explanation fallback is used)
+2. `cp .env.example .env.local` and add any of `OPENAI_API_KEY`,
+   `GROQ_API_KEY`, or `GEMINI_API_KEY` (all optional — with none set, the
+   safe deterministic explanation fallback is used)
 3. `npm run dev` and open [http://localhost:3000](http://localhost:3000)
 
 Run checks with `npm test`, `npm run lint`, and `npm run build`.
@@ -131,10 +152,12 @@ for a Buy Box.”
 **2:30–3:10 — Architecture and AI safety**
 
 “AI never decides a number. A pure TypeScript engine classifies the SKU,
-calculates and validates the target, then OpenAI explains that fixed decision.
-The response must echo the exact SKU, action, and price. Invalid output is
-rejected and replaced with deterministic copy, so unsafe AI never reaches the
-operator.”
+calculates and validates the target, then a configured provider — OpenAI,
+Groq, or Gemini, with automatic failover between them — explains that fixed
+decision. The response must echo the exact SKU, action, and price, and must
+be grounded in real numbers, not generic filler. Invalid or unavailable
+output is rejected and replaced with deterministic copy, so unsafe AI never
+reaches the operator.”
 
 **3:10–3:40 — Tradeoffs and next steps**
 

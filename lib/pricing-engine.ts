@@ -18,7 +18,7 @@ export interface PricingDecision extends PricingSku {
   urgencyScore: number;
 }
 
-const PRIORITY_RANK: Record<PricingPriority, number> = {
+export const PRIORITY_RANK: Record<PricingPriority, number> = {
   recover: 1,
   increase: 2,
   blocked: 3,

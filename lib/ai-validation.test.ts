@@ -16,8 +16,8 @@ function validCandidate(index: number) {
     sku: decision.sku,
     action: decision.action,
     recommendedPrice: decision.recommendedPrice,
-    reason: "Keeps the target below the competitor and above the floor.",
-    tradeoff: "Prioritizes Buy Box recovery over current price.",
+    reason: `₹10 below the competitor and ₹${decision.floorBuffer} above the floor.`,
+    tradeoff: `Lowers price by ₹${decision.ourPrice - (decision.recommendedPrice ?? 0)} to prioritize Buy Box recovery.`,
   };
 }
 
@@ -114,6 +114,23 @@ describe("AI explanation validation", () => {
     );
 
     expect(result[0].source).toBe("fallback");
+  });
+
+  it("rejects generic, numberless filler text such as 'Competitor price' or 'Margin'", () => {
+    const filler = {
+      ...validCandidate(0),
+      reason: "Competitor price",
+      tradeoff: "Margin",
+    };
+    const result = validateAIExplanationPayload(
+      JSON.stringify({
+        recommendations: [filler, validCandidate(1)],
+      }),
+      decisions,
+    );
+
+    expect(result[0].source).toBe("fallback");
+    expect(result[1].source).toBe("ai");
   });
 
   it("rejects invented business metrics", () => {
