@@ -312,22 +312,33 @@ button {
 .card-action {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 16px;
   border-top: 1px solid var(--line);
   padding: 13px 20px 13px 22px;
   background: #fbfcfb;
 }
 
-.safety-copy {
+.healthy-toggle {
+  width: 100%;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: transparent;
   color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+  transition: background 120ms ease, color 120ms ease;
 }
 
-.safety-copy strong {
-  color: var(--green);
-  font-weight: 700;
+.healthy-toggle:hover {
+  background: #eef2ef;
+  color: var(--ink);
+}
+
+.healthy-summary .decision-grid {
+  margin-top: 12px;
 }
 
 .apply-button {

@@ -116,10 +116,6 @@ function ActionableCard({
       </div>
 
       <div className="card-action">
-        <span className="safety-copy">
-          <strong>Floor checked</strong> ·{" "}
-          {formatPrice(decision.floorBuffer ?? 0)} buffer
-        </span>
         <button
           className="apply-button"
           type="button"
@@ -212,6 +208,49 @@ function CompletedCard({ decision }: { decision: PricingDecision }) {
   );
 }
 
+function HealthySummary({
+  decisions,
+  expanded,
+  onToggle,
+}: {
+  decisions: PricingDecision[];
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  if (decisions.length === 0) {
+    return null;
+  }
+
+  const countLabel = `${decisions.length} ${decisions.length === 1 ? "SKU" : "SKUs"}`;
+
+  return (
+    <section className="priority-section healthy-summary" aria-labelledby="healthy-title">
+      <div className="section-heading">
+        <span className="priority-number">{PRIORITY_RANK.healthy}</span>
+        <h2 id="healthy-title">{PRIORITY_META.healthy.title}</h2>
+        <span className="section-count">{countLabel}</span>
+      </div>
+      <button
+        type="button"
+        className="healthy-toggle"
+        aria-expanded={expanded}
+        onClick={onToggle}
+      >
+        {expanded
+          ? "Hide held SKUs"
+          : `${countLabel} held — Buy Box won, headroom below threshold.`}
+      </button>
+      {expanded && (
+        <div className="decision-grid">
+          {decisions.map((decision) => (
+            <HealthyCard key={decision.sku} decision={decision} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function PrioritySection({
   priority,
   decisions,
@@ -223,7 +262,7 @@ function PrioritySection({
   explanations: Map<string, PricingExplanation>;
   onApply: (decision: PricingDecision) => void;
 }) {
-  if (decisions.length === 0) {
+  if (decisions.length === 0 || priority === "healthy") {
     return null;
   }
 
@@ -240,9 +279,6 @@ function PrioritySection({
         {decisions.map((decision) => {
           if (priority === "blocked") {
             return <BlockedCard key={decision.sku} decision={decision} />;
-          }
-          if (priority === "healthy") {
-            return <HealthyCard key={decision.sku} decision={decision} />;
           }
           return (
             <ActionableCard
@@ -268,6 +304,7 @@ export function DecisionWorkspace() {
   >(new Map());
   const [completedSkus, setCompletedSkus] = useState<Set<string>>(new Set());
   const [usedFallback, setUsedFallback] = useState(false);
+  const [healthyExpanded, setHealthyExpanded] = useState(false);
   const [toastSku, setToastSku] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completedSkusRef = useRef<Set<string>>(new Set());
@@ -390,41 +427,43 @@ export function DecisionWorkspace() {
         </div>
       )}
 
-      {(["recover", "increase", "blocked", "healthy"] as const).map(
-        (priority) => (
-          <PrioritySection
-            key={priority}
-            priority={priority}
-            decisions={activeDecisions.filter(
-              (decision) => decision.priority === priority,
-            )}
-            explanations={explanations}
-            onApply={applyDecision}
-          />
-        ),
-      )}
+      {(["recover", "increase", "blocked"] as const).map((priority) => (
+        <PrioritySection
+          key={priority}
+          priority={priority}
+          decisions={activeDecisions.filter(
+            (decision) => decision.priority === priority,
+          )}
+          explanations={explanations}
+          onApply={applyDecision}
+        />
+      ))}
 
-      <section className="completed-section" aria-labelledby="completed-title">
-        <div className="section-heading">
-          <span className="priority-number">✓</span>
-          <h2 id="completed-title">Completed</h2>
-          <span className="section-count">
-            {completedDecisions.length}{" "}
-            {completedDecisions.length === 1 ? "SKU" : "SKUs"}
-          </span>
-        </div>
-        {completedDecisions.length === 0 ? (
-          <p className="empty-completed">
-            Applied pricing decisions will move here.
-          </p>
-        ) : (
+      <HealthySummary
+        decisions={activeDecisions.filter(
+          (decision) => decision.priority === "healthy",
+        )}
+        expanded={healthyExpanded}
+        onToggle={() => setHealthyExpanded((current) => !current)}
+      />
+
+      {completedDecisions.length > 0 && (
+        <section className="completed-section" aria-labelledby="completed-title">
+          <div className="section-heading">
+            <span className="priority-number">✓</span>
+            <h2 id="completed-title">Completed</h2>
+            <span className="section-count">
+              {completedDecisions.length}{" "}
+              {completedDecisions.length === 1 ? "SKU" : "SKUs"}
+            </span>
+          </div>
           <div className="decision-grid">
             {completedDecisions.map((decision) => (
               <CompletedCard key={decision.sku} decision={decision} />
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       <div aria-live="polite" aria-atomic="true">
         {toastSku && (

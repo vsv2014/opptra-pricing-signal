@@ -141,7 +141,8 @@ urgency—not SKU name. Priority 1 recovers lost Buy Boxes. Each card exposes th
 current, competitor, floor, and deterministic target, plus one concise reason
 and tradeoff. I’ll apply SKU-003. Its price updates, the active count drops,
 the card moves to Completed, and the toast confirms the simulated marketplace
-action. Priority 2 captures safe headroom; healthy SKUs stay quiet.”
+action. Priority 2 captures safe headroom. Healthy SKUs are collapsed into one
+line so they don’t compete with real decisions.”
 
 **2:00–2:30 — Explicit edge case**
 
@@ -152,12 +153,11 @@ for a Buy Box.”
 **2:30–3:10 — Architecture and AI safety**
 
 “AI never decides a number. A pure TypeScript engine classifies the SKU,
-calculates and validates the target, then a configured provider — OpenAI,
-Groq, or Gemini, with automatic failover between them — explains that fixed
-decision. The response must echo the exact SKU, action, and price, and must
-be grounded in real numbers, not generic filler. Invalid or unavailable
-output is rejected and replaced with deterministic copy, so unsafe AI never
-reaches the operator.”
+calculates and validates the target, then an LLM explains that fixed decision
+— Groq first, with OpenAI and Gemini as failover. The response must echo the
+exact SKU, action, and price, and must be grounded in real numbers, not
+generic filler. Invalid or unavailable output is rejected and replaced with
+deterministic copy, so unsafe AI never reaches the operator.”
 
 **3:10–3:40 — Tradeoffs and next steps**
 

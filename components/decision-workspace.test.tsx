@@ -44,6 +44,8 @@ describe("DecisionWorkspace", () => {
     );
 
     render(<DecisionWorkspace />);
+    expect(screen.queryByRole("heading", { name: "Completed" })).not.toBeInTheDocument();
+
     const activeCard = screen.getByTestId("decision-SKU-003");
     await user.click(
       within(activeCard).getByRole("button", { name: "Apply ₹2,189" }),
@@ -59,6 +61,22 @@ describe("DecisionWorkspace", () => {
     expect(
       within(completedCard).queryByRole("button"),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps healthy SKUs collapsed until expanded", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => undefined)));
+
+    render(<DecisionWorkspace />);
+
+    expect(screen.queryByText("SKU-002")).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", {
+        name: /2 SKUs held — Buy Box won, headroom below threshold/,
+      }),
+    );
+    expect(screen.getByText("SKU-002")).toBeVisible();
+    expect(screen.getByText("SKU-004")).toBeVisible();
   });
 
   it("falls back safely when the API fails", async () => {
