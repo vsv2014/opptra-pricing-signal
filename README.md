@@ -122,6 +122,8 @@ Requires Node.js 20+.
    safe deterministic explanation fallback is used)
 3. `npm run dev` and open [http://localhost:3000](http://localhost:3000)
 
+**Live demo:** [https://opptra-pricing-signal.vercel.app](https://opptra-pricing-signal.vercel.app)
+
 Run checks with `npm test`, `npm run lint`, and `npm run build`.
 
 ## Demo
