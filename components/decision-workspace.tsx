@@ -184,7 +184,13 @@ function HealthyCard({ decision }: { decision: PricingDecision }) {
   );
 }
 
-function CompletedCard({ decision }: { decision: PricingDecision }) {
+function CompletedCard({
+  decision,
+  onUndo,
+}: {
+  decision: PricingDecision;
+  onUndo: (decision: PricingDecision) => void;
+}) {
   return (
     <article
       className="decision-card completed completed-card"
@@ -203,6 +209,15 @@ function CompletedCard({ decision }: { decision: PricingDecision }) {
           <PriceItem label="New price" value={decision.recommendedPrice} target />
           <PriceItem label="Competitor" value={decision.competitorPrice} />
         </div>
+      </div>
+      <div className="card-action">
+        <button
+          className="undo-button"
+          type="button"
+          onClick={() => onUndo(decision)}
+        >
+          Undo repricing
+        </button>
       </div>
     </article>
   );
@@ -305,7 +320,7 @@ export function DecisionWorkspace() {
   const [completedSkus, setCompletedSkus] = useState<Set<string>>(new Set());
   const [usedFallback, setUsedFallback] = useState(false);
   const [healthyExpanded, setHealthyExpanded] = useState(false);
-  const [toastSku, setToastSku] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completedSkusRef = useRef<Set<string>>(new Set());
 
@@ -376,12 +391,29 @@ export function DecisionWorkspace() {
     const next = new Set(completedSkusRef.current).add(decision.sku);
     completedSkusRef.current = next;
     setCompletedSkus(next);
-    setToastSku(decision.sku);
+    setToastMessage(`${decision.sku} repriced successfully.`);
 
     if (toastTimer.current) {
       clearTimeout(toastTimer.current);
     }
-    toastTimer.current = setTimeout(() => setToastSku(null), 3200);
+    toastTimer.current = setTimeout(() => setToastMessage(null), 3200);
+  }
+
+  function undoDecision(decision: PricingDecision) {
+    if (!completedSkusRef.current.has(decision.sku)) {
+      return;
+    }
+
+    const next = new Set(completedSkusRef.current);
+    next.delete(decision.sku);
+    completedSkusRef.current = next;
+    setCompletedSkus(next);
+    setToastMessage(`${decision.sku} restored to the decision queue.`);
+
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+    }
+    toastTimer.current = setTimeout(() => setToastMessage(null), 3200);
   }
 
   const activeDecisions = decisions.filter(
@@ -459,17 +491,21 @@ export function DecisionWorkspace() {
           </div>
           <div className="decision-grid">
             {completedDecisions.map((decision) => (
-              <CompletedCard key={decision.sku} decision={decision} />
+              <CompletedCard
+                key={decision.sku}
+                decision={decision}
+                onUndo={undoDecision}
+              />
             ))}
           </div>
         </section>
       )}
 
       <div aria-live="polite" aria-atomic="true">
-        {toastSku && (
+        {toastMessage && (
           <div className="toast" role="status">
             <span className="toast-dot">✓</span>
-            {toastSku} repriced successfully.
+            {toastMessage}
           </div>
         )}
       </div>

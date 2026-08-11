@@ -367,6 +367,28 @@ button {
   outline-offset: 2px;
 }
 
+.undo-button {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 8px 13px;
+  background: white;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.undo-button:hover {
+  border-color: var(--ink);
+  background: #f4f6f4;
+}
+
+.undo-button:focus-visible {
+  outline: 3px solid rgba(23, 107, 69, 0.25);
+  outline-offset: 2px;
+}
+
 .static-card {
   min-height: 150px;
 }
@@ -509,7 +531,8 @@ button {
     flex-direction: column;
   }
 
-  .apply-button {
+  .apply-button,
+  .undo-button {
     width: 100%;
   }
 
