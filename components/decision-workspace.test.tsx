@@ -59,7 +59,44 @@ describe("DecisionWorkspace", () => {
     ).toBeVisible();
     expect(screen.getByText("4 pricing decisions need you.")).toBeVisible();
     expect(
-      within(completedCard).queryByRole("button"),
+      within(completedCard).queryByRole("button", { name: /Apply/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("undoes a completed repricing and restores the decision queue", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          explanations: createFallbackExplanations(actionable),
+          usedFallback: false,
+        }),
+      }),
+    );
+
+    render(<DecisionWorkspace />);
+    await user.click(
+      within(screen.getByTestId("decision-SKU-003")).getByRole("button", {
+        name: "Apply ₹2,189",
+      }),
+    );
+
+    await user.click(
+      within(screen.getByTestId("completed-SKU-003")).getByRole("button", {
+        name: "Undo repricing",
+      }),
+    );
+
+    expect(screen.getByTestId("decision-SKU-003")).toBeVisible();
+    expect(screen.queryByTestId("completed-SKU-003")).not.toBeInTheDocument();
+    expect(screen.getByText("5 pricing decisions need you.")).toBeVisible();
+    expect(
+      screen.getByText("SKU-003 restored to the decision queue."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "Completed" }),
     ).not.toBeInTheDocument();
   });
 
