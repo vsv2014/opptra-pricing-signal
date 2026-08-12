@@ -112,4 +112,72 @@ describe("DecisionWorkspace", () => {
       within(blockedSection!).queryByRole("button"),
     ).not.toBeInTheDocument();
   });
+
+  it("rejects a per-SKU override below the margin floor", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          explanations: createFallbackExplanations(actionable),
+          usedFallback: false,
+        }),
+      }),
+    );
+
+    render(<DecisionWorkspace />);
+
+    const activeCard = screen.getByTestId("decision-SKU-001");
+    const override = within(activeCard).getByLabelText(
+      "Override price for SKU-001",
+    );
+    // SKU-001 floor is 1050; engine target is 1189.
+    await user.clear(override);
+    await user.type(override, "1049");
+
+    expect(within(activeCard).getByRole("alert")).toHaveTextContent(
+      "Below margin floor",
+    );
+    expect(
+      within(activeCard).getByRole("button", { name: /Apply/ }),
+    ).toBeDisabled();
+    expect(screen.queryByTestId("completed-SKU-001")).not.toBeInTheDocument();
+  });
+
+  it("applies a per-SKU override at or above the floor tagged manual_override", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          explanations: createFallbackExplanations(actionable),
+          usedFallback: false,
+        }),
+      }),
+    );
+
+    render(<DecisionWorkspace />);
+
+    const activeCard = screen.getByTestId("decision-SKU-001");
+    const override = within(activeCard).getByLabelText(
+      "Override price for SKU-001",
+    );
+    // Win closer to competitor than the uniform ₹10 undercut (1189 → 1198).
+    await user.clear(override);
+    await user.type(override, "1198");
+
+    await user.click(
+      within(activeCard).getByRole("button", { name: "Apply ₹1,198" }),
+    );
+
+    expect(screen.queryByTestId("decision-SKU-001")).not.toBeInTheDocument();
+    const completedCard = screen.getByTestId("completed-SKU-001");
+    expect(within(completedCard).getByText("₹1,198")).toBeVisible();
+    expect(within(completedCard).getByText("Manual override")).toBeVisible();
+    expect(screen.getByTestId("override-tag-SKU-001")).toHaveTextContent(
+      "manual_override",
+    );
+  });
 });

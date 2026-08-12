@@ -5,6 +5,10 @@ import {
   createFallbackExplanation,
   type PricingExplanation,
 } from "@/lib/explanation-fallback";
+import {
+  resolveApplyPrice,
+  type ApplySource,
+} from "@/lib/price-override";
 import { PRICING_SNAPSHOT } from "@/lib/pricing-data";
 import {
   PRIORITY_RANK,
@@ -12,6 +16,11 @@ import {
   type PricingDecision,
   type PricingPriority,
 } from "@/lib/pricing-engine";
+
+export type ApplyPayload = {
+  price: number;
+  source: ApplySource;
+};
 
 const PRIORITY_META: Record<
   PricingPriority,
@@ -83,9 +92,33 @@ function ActionableCard({
 }: {
   decision: PricingDecision;
   explanation: PricingExplanation | undefined;
-  onApply: (decision: PricingDecision) => void;
+  onApply: (decision: PricingDecision, payload: ApplyPayload) => void;
 }) {
   const meta = PRIORITY_META[decision.priority];
+  const engineTarget = decision.recommendedPrice ?? 0;
+  const [overrideText, setOverrideText] = useState("");
+  const applyResolution = resolveApplyPrice(
+    engineTarget,
+    decision.marginFloor,
+    overrideText,
+  );
+  const overrideError = applyResolution.error;
+  const errorId = `override-error-${decision.sku}`;
+
+  function handleOverrideChange(value: string) {
+    setOverrideText(value);
+  }
+
+  function handleApply() {
+    if (overrideError || decision.recommendedPrice === null) {
+      return;
+    }
+
+    onApply(decision, {
+      price: applyResolution.price,
+      source: applyResolution.source,
+    });
+  }
 
   return (
     <article
@@ -105,11 +138,29 @@ function ActionableCard({
           <PriceItem label="Current" value={decision.ourPrice} />
           <PriceItem label="Competitor" value={decision.competitorPrice} />
           <PriceItem label="Floor" value={decision.marginFloor} />
-          <PriceItem
-            label="Target"
-            value={decision.recommendedPrice}
-            target
-          />
+          <div className="price-item target override-target">
+            <span>Target</span>
+            <strong>{formatPrice(engineTarget)}</strong>
+            <label className="override-field">
+              <span className="override-label">Override</span>
+              <input
+                className="override-input"
+                type="text"
+                inputMode="numeric"
+                placeholder={String(engineTarget)}
+                value={overrideText}
+                aria-label={`Override price for ${decision.sku}`}
+                aria-invalid={Boolean(overrideError)}
+                aria-describedby={overrideError ? errorId : undefined}
+                onChange={(event) => handleOverrideChange(event.target.value)}
+              />
+            </label>
+            {overrideError && (
+              <p className="override-error" id={errorId} role="alert">
+                {overrideError}
+              </p>
+            )}
+          </div>
         </div>
 
         <Explanation explanation={explanation} />
@@ -119,9 +170,10 @@ function ActionableCard({
         <button
           className="apply-button"
           type="button"
-          onClick={() => onApply(decision)}
+          disabled={Boolean(overrideError)}
+          onClick={handleApply}
         >
-          Apply {formatPrice(decision.recommendedPrice ?? 0)}
+          Apply {formatPrice(applyResolution.price)}
         </button>
       </div>
     </article>
@@ -184,7 +236,15 @@ function HealthyCard({ decision }: { decision: PricingDecision }) {
   );
 }
 
-function CompletedCard({ decision }: { decision: PricingDecision }) {
+function CompletedCard({
+  decision,
+  appliedPrice,
+  applySource,
+}: {
+  decision: PricingDecision;
+  appliedPrice: number;
+  applySource: ApplySource;
+}) {
   return (
     <article
       className="decision-card completed completed-card"
@@ -196,13 +256,20 @@ function CompletedCard({ decision }: { decision: PricingDecision }) {
             <h3 className="sku">{decision.sku}</h3>
             <p className="brand">{decision.brand}</p>
           </div>
-          <span className="decision-label">Repriced</span>
+          <span className="decision-label">
+            {applySource === "manual_override" ? "Manual override" : "Repriced"}
+          </span>
         </div>
         <div className="price-row">
           <PriceItem label="Previous" value={decision.ourPrice} />
-          <PriceItem label="New price" value={decision.recommendedPrice} target />
+          <PriceItem label="New price" value={appliedPrice} target />
           <PriceItem label="Competitor" value={decision.competitorPrice} />
         </div>
+        {applySource === "manual_override" && (
+          <p className="override-tag" data-testid={`override-tag-${decision.sku}`}>
+            manual_override
+          </p>
+        )}
       </div>
     </article>
   );
@@ -260,7 +327,7 @@ function PrioritySection({
   priority: PricingPriority;
   decisions: PricingDecision[];
   explanations: Map<string, PricingExplanation>;
-  onApply: (decision: PricingDecision) => void;
+  onApply: (decision: PricingDecision, payload: ApplyPayload) => void;
 }) {
   if (decisions.length === 0 || priority === "healthy") {
     return null;
@@ -303,6 +370,9 @@ export function DecisionWorkspace() {
     Map<string, PricingExplanation>
   >(new Map());
   const [completedSkus, setCompletedSkus] = useState<Set<string>>(new Set());
+  const [appliedBySku, setAppliedBySku] = useState<Map<string, ApplyPayload>>(
+    new Map(),
+  );
   const [usedFallback, setUsedFallback] = useState(false);
   const [healthyExpanded, setHealthyExpanded] = useState(false);
   const [toastSku, setToastSku] = useState<string | null>(null);
@@ -368,14 +438,23 @@ export function DecisionWorkspace() {
     };
   }, [decisions]);
 
-  function applyDecision(decision: PricingDecision) {
+  function applyDecision(decision: PricingDecision, payload: ApplyPayload) {
     if (completedSkusRef.current.has(decision.sku)) {
+      return;
+    }
+
+    if (payload.price < decision.marginFloor) {
       return;
     }
 
     const next = new Set(completedSkusRef.current).add(decision.sku);
     completedSkusRef.current = next;
     setCompletedSkus(next);
+    setAppliedBySku((current) => {
+      const nextMap = new Map(current);
+      nextMap.set(decision.sku, payload);
+      return nextMap;
+    });
     setToastSku(decision.sku);
 
     if (toastTimer.current) {
@@ -458,9 +537,19 @@ export function DecisionWorkspace() {
             </span>
           </div>
           <div className="decision-grid">
-            {completedDecisions.map((decision) => (
-              <CompletedCard key={decision.sku} decision={decision} />
-            ))}
+            {completedDecisions.map((decision) => {
+              const applied = appliedBySku.get(decision.sku);
+              return (
+                <CompletedCard
+                  key={decision.sku}
+                  decision={decision}
+                  appliedPrice={
+                    applied?.price ?? decision.recommendedPrice ?? decision.ourPrice
+                  }
+                  applySource={applied?.source ?? "engine"}
+                />
+              );
+            })}
           </div>
         </section>
       )}
