@@ -88,11 +88,15 @@ function Explanation({
 function ActionableCard({
   decision,
   explanation,
+  pendingRedo,
   onApply,
+  onRedo,
 }: {
   decision: PricingDecision;
   explanation: PricingExplanation | undefined;
+  pendingRedo: ApplyPayload | undefined;
   onApply: (decision: PricingDecision, payload: ApplyPayload) => void;
+  onRedo: (decision: PricingDecision) => void;
 }) {
   const meta = PRIORITY_META[decision.priority];
   const engineTarget = decision.recommendedPrice ?? 0;
@@ -167,6 +171,15 @@ function ActionableCard({
       </div>
 
       <div className="card-action">
+        {pendingRedo && (
+          <button
+            className="redo-button"
+            type="button"
+            onClick={() => onRedo(decision)}
+          >
+            Redo {formatPrice(pendingRedo.price)}
+          </button>
+        )}
         <button
           className="apply-button"
           type="button"
@@ -240,10 +253,12 @@ function CompletedCard({
   decision,
   appliedPrice,
   applySource,
+  onUndo,
 }: {
   decision: PricingDecision;
   appliedPrice: number;
   applySource: ApplySource;
+  onUndo: (decision: PricingDecision) => void;
 }) {
   return (
     <article
@@ -270,6 +285,15 @@ function CompletedCard({
             manual_override
           </p>
         )}
+      </div>
+      <div className="card-action">
+        <button
+          className="undo-button"
+          type="button"
+          onClick={() => onUndo(decision)}
+        >
+          Undo repricing
+        </button>
       </div>
     </article>
   );
@@ -322,12 +346,16 @@ function PrioritySection({
   priority,
   decisions,
   explanations,
+  redoBySku,
   onApply,
+  onRedo,
 }: {
   priority: PricingPriority;
   decisions: PricingDecision[];
   explanations: Map<string, PricingExplanation>;
+  redoBySku: Map<string, ApplyPayload>;
   onApply: (decision: PricingDecision, payload: ApplyPayload) => void;
+  onRedo: (decision: PricingDecision) => void;
 }) {
   if (decisions.length === 0 || priority === "healthy") {
     return null;
@@ -352,7 +380,9 @@ function PrioritySection({
               key={decision.sku}
               decision={decision}
               explanation={explanations.get(decision.sku)}
+              pendingRedo={redoBySku.get(decision.sku)}
               onApply={onApply}
+              onRedo={onRedo}
             />
           );
         })}
@@ -373,11 +403,22 @@ export function DecisionWorkspace() {
   const [appliedBySku, setAppliedBySku] = useState<Map<string, ApplyPayload>>(
     new Map(),
   );
+  const [redoBySku, setRedoBySku] = useState<Map<string, ApplyPayload>>(
+    new Map(),
+  );
   const [usedFallback, setUsedFallback] = useState(false);
   const [healthyExpanded, setHealthyExpanded] = useState(false);
-  const [toastSku, setToastSku] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completedSkusRef = useRef<Set<string>>(new Set());
+
+  function showToast(message: string) {
+    setToastMessage(message);
+    if (toastTimer.current) {
+      clearTimeout(toastTimer.current);
+    }
+    toastTimer.current = setTimeout(() => setToastMessage(null), 3200);
+  }
 
   useEffect(() => {
     let active = true;
@@ -455,12 +496,50 @@ export function DecisionWorkspace() {
       nextMap.set(decision.sku, payload);
       return nextMap;
     });
-    setToastSku(decision.sku);
+    setRedoBySku((current) => {
+      if (!current.has(decision.sku)) {
+        return current;
+      }
+      const nextMap = new Map(current);
+      nextMap.delete(decision.sku);
+      return nextMap;
+    });
+    showToast(`${decision.sku} repriced successfully.`);
+  }
 
-    if (toastTimer.current) {
-      clearTimeout(toastTimer.current);
+  function undoDecision(decision: PricingDecision) {
+    if (!completedSkusRef.current.has(decision.sku)) {
+      return;
     }
-    toastTimer.current = setTimeout(() => setToastSku(null), 3200);
+
+    const applied = appliedBySku.get(decision.sku) ?? {
+      price: decision.recommendedPrice ?? decision.ourPrice,
+      source: "engine" as const,
+    };
+
+    const next = new Set(completedSkusRef.current);
+    next.delete(decision.sku);
+    completedSkusRef.current = next;
+    setCompletedSkus(next);
+    setAppliedBySku((current) => {
+      const nextMap = new Map(current);
+      nextMap.delete(decision.sku);
+      return nextMap;
+    });
+    setRedoBySku((current) => {
+      const nextMap = new Map(current);
+      nextMap.set(decision.sku, applied);
+      return nextMap;
+    });
+    showToast(`${decision.sku} restored to the decision queue.`);
+  }
+
+  function redoDecision(decision: PricingDecision) {
+    const payload = redoBySku.get(decision.sku);
+    if (!payload) {
+      return;
+    }
+    applyDecision(decision, payload);
   }
 
   const activeDecisions = decisions.filter(
@@ -514,7 +593,9 @@ export function DecisionWorkspace() {
             (decision) => decision.priority === priority,
           )}
           explanations={explanations}
+          redoBySku={redoBySku}
           onApply={applyDecision}
+          onRedo={redoDecision}
         />
       ))}
 
@@ -547,6 +628,7 @@ export function DecisionWorkspace() {
                     applied?.price ?? decision.recommendedPrice ?? decision.ourPrice
                   }
                   applySource={applied?.source ?? "engine"}
+                  onUndo={undoDecision}
                 />
               );
             })}
@@ -555,10 +637,10 @@ export function DecisionWorkspace() {
       )}
 
       <div aria-live="polite" aria-atomic="true">
-        {toastSku && (
+        {toastMessage && (
           <div className="toast" role="status">
             <span className="toast-dot">✓</span>
-            {toastSku} repriced successfully.
+            {toastMessage}
           </div>
         )}
       </div>

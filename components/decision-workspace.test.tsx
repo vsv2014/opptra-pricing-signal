@@ -59,8 +59,88 @@ describe("DecisionWorkspace", () => {
     ).toBeVisible();
     expect(screen.getByText("4 pricing decisions need you.")).toBeVisible();
     expect(
-      within(completedCard).queryByRole("button"),
+      within(completedCard).queryByRole("button", { name: /Apply/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("undoes a completed repricing and restores the decision queue", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          explanations: createFallbackExplanations(actionable),
+          usedFallback: false,
+        }),
+      }),
+    );
+
+    render(<DecisionWorkspace />);
+    await user.click(
+      within(screen.getByTestId("decision-SKU-003")).getByRole("button", {
+        name: "Apply ₹2,189",
+      }),
+    );
+
+    await user.click(
+      within(screen.getByTestId("completed-SKU-003")).getByRole("button", {
+        name: "Undo repricing",
+      }),
+    );
+
+    expect(screen.getByTestId("decision-SKU-003")).toBeVisible();
+    expect(screen.queryByTestId("completed-SKU-003")).not.toBeInTheDocument();
+    expect(screen.getByText("5 pricing decisions need you.")).toBeVisible();
+    expect(
+      screen.getByText("SKU-003 restored to the decision queue."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "Completed" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("redoes the last undone repricing including manual override", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          explanations: createFallbackExplanations(actionable),
+          usedFallback: false,
+        }),
+      }),
+    );
+
+    render(<DecisionWorkspace />);
+
+    const activeCard = screen.getByTestId("decision-SKU-001");
+    await user.type(
+      within(activeCard).getByLabelText("Override price for SKU-001"),
+      "1198",
+    );
+    await user.click(
+      within(activeCard).getByRole("button", { name: "Apply ₹1,198" }),
+    );
+
+    await user.click(
+      within(screen.getByTestId("completed-SKU-001")).getByRole("button", {
+        name: "Undo repricing",
+      }),
+    );
+
+    const restored = screen.getByTestId("decision-SKU-001");
+    await user.click(
+      within(restored).getByRole("button", { name: "Redo ₹1,198" }),
+    );
+
+    const completedCard = screen.getByTestId("completed-SKU-001");
+    expect(within(completedCard).getByText("₹1,198")).toBeVisible();
+    expect(screen.getByTestId("override-tag-SKU-001")).toHaveTextContent(
+      "manual_override",
+    );
+    expect(screen.getByText("SKU-001 repriced successfully.")).toBeVisible();
   });
 
   it("keeps healthy SKUs collapsed until expanded", async () => {
